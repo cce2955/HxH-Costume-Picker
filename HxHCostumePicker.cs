@@ -9,7 +9,7 @@ using Henley.UI.Views;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
-[BepInPlugin("local.hxh.costumepicker", "HxH Costume Picker", "1.0.0")]
+[BepInPlugin("local.hxh.costumepicker", "HxH Costume Picker", "1.1.0")]
 public sealed class HxHCostumePicker : BasePlugin
 {
     private static ManualLogSource logger;
@@ -20,9 +20,16 @@ public sealed class HxHCostumePicker : BasePlugin
         var harmony = new Harmony("local.hxh.costumepicker");
         selectableHisoka = Config.Bind("Costumes", "SelectableHisokaCostume", true,
             "Expose Hisoka costume 3, color 1 in the costume picker.").Value;
+        selectableHisokaColorFive = Config.Bind("Costumes", "SelectableHisoka2E", true,
+            "Expose Hisoka costume 2, color 5 in the costume picker.").Value;
+        selectableGonColorFive = Config.Bind("Costumes", "SelectableGon2E", true,
+            "Expose Gon costume 2, color 5 in the costume picker.").Value;
+        selectableKilluaColorFive = Config.Bind("Costumes", "SelectableKillua2E", true,
+            "Expose Killua costume 2, color 5 in the costume picker.").Value;
         selectableKurapika = Config.Bind("Costumes", "SelectableKurapikaCostume", true,
             "Expose Kurapika costume 2, color 1 in the costume picker.").Value;
-        if (selectableHisoka || selectableKurapika)
+        if (selectableHisoka || selectableHisokaColorFive || selectableGonColorFive
+            || selectableKilluaColorFive || selectableKurapika)
         {
             harmony.Patch(AccessTools.DeclaredMethod(typeof(CharaSelectPartsCostume), "SetParam"),
                 prefix: new HarmonyMethod(typeof(HxHCostumePicker), "PrepareCostumePicker"));
@@ -31,24 +38,35 @@ public sealed class HxHCostumePicker : BasePlugin
             harmony.Patch(AccessTools.DeclaredMethod(typeof(CharaSelectTopView), "StartView"),
                 prefix: new HarmonyMethod(typeof(HxHCostumePicker), "PrepareCharacterSelect"));
             logger.LogInfo("Installed costume picker hook: Hisoka=" + selectableHisoka
-                + " Kurapika=" + selectableKurapika);
+                + " Hisoka2E=" + selectableHisokaColorFive + " Gon2E=" + selectableGonColorFive
+                + " Killua2E=" + selectableKilluaColorFive + " Kurapika=" + selectableKurapika);
         }
     }
 
     private static bool selectableHisoka;
+    private static bool selectableHisokaColorFive;
+    private static bool selectableGonColorFive;
+    private static bool selectableKilluaColorFive;
     private static bool selectableKurapika;
 
     private static void PrepareCostumePicker(string __0)
     {
         if (string.IsNullOrEmpty(__0)) return;
         bool hisoka = __0 == "p03a" && selectableHisoka;
-        if (!hisoka && (!selectableKurapika || (__0 != "p04a" && __0 != "p06a"))) return;
+        bool colorFive = (__0 == "p01a" && selectableGonColorFive)
+            || (__0 == "p02a" && selectableKilluaColorFive)
+            || (__0 == "p03a" && selectableHisokaColorFive);
+        bool possibleKurapika = selectableKurapika && (__0 == "p04a" || __0 == "p06a");
+        if (!hisoka && !colorFive && !possibleKurapika) return;
         try
         {
             var characters = CharacterSystem.Instance;
-            if (characters == null || (!hisoka && characters.GetCharEnum(__0) != CharaEnum.Kurapika)) return;
+            if (characters == null) return;
             var row = characters.GetDataParam(__0);
-            if (row != null) ExposeCostume(row, hisoka ? 2 : 1);
+            if (row == null) return;
+            if (hisoka) ExposeCostume(row, 2);
+            if (possibleKurapika && characters.GetCharEnum(__0) == CharaEnum.Kurapika) ExposeCostume(row, 1);
+            if (colorFive) ExposeColorFive(row);
         }
         catch (Exception error) { logger.LogError("Costume picker for " + __0 + ": " + error); }
     }
@@ -60,8 +78,50 @@ public sealed class HxHCostumePicker : BasePlugin
 
     private static void PrepareCharacterSelect()
     {
+        PrepareCostumePicker("p01a");
+        PrepareCostumePicker("p02a");
+        PrepareCostumePicker("p03a");
         PrepareCostumePicker("p04a");
         PrepareCostumePicker("p06a");
+    }
+
+    private static void ExposeColorFive(CharacterListDataParam row)
+    {
+        const int costumeIndex = 1;
+        const int colorIndex = 4;
+        var entries = row.CostumeColors;
+        if (entries == null || entries.Length <= costumeIndex || entries[costumeIndex] == null) return;
+        var costume = entries[costumeIndex];
+        int count = row.GetCostumeColorCount(costumeIndex);
+        if (count == colorIndex)
+        {
+            var type = typeof(CharacterListDataParam.CostumeColor);
+            var variation = type.GetProperty("variation");
+            var locked = type.GetProperty("LockedColorVariation");
+            var oldColors = variation.GetValue(costume);
+            var oldLocks = locked.GetValue(costume);
+            if (oldColors == null || oldLocks == null) return;
+            var colors = new Color[colorIndex + 1];
+            var locks = new bool[colorIndex + 1];
+            var colorItem = oldColors.GetType().GetProperty("Item");
+            var lockItem = oldLocks.GetType().GetProperty("Item");
+            for (int i = 0; i < colorIndex; i++)
+            {
+                colors[i] = (Color)colorItem.GetValue(oldColors, new object[] { i });
+                locks[i] = (bool)lockItem.GetValue(oldLocks, new object[] { i });
+            }
+            colors[colorIndex] = Color.white;
+            var newColors = Activator.CreateInstance(variation.PropertyType, new object[] { colors });
+            var newLocks = Activator.CreateInstance(locked.PropertyType, new object[] { locks });
+            variation.SetValue(costume, newColors);
+            locked.SetValue(costume, newLocks);
+            logger.LogInfo("COSTUME select added fighter=" + row.CharaId + " costume=2 color=5");
+        }
+        else if (count > colorIndex && row.IsCostumeColorLocked(costumeIndex, colorIndex))
+        {
+            row.UnlockCostumeColor(costumeIndex, colorIndex);
+            logger.LogInfo("COSTUME select unlocked fighter=" + row.CharaId + " costume=2 color=5");
+        }
     }
 
     private static void ExposeCostume(CharacterListDataParam row, int index)

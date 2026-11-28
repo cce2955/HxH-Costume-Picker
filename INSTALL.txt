@@ -1,0 +1,22 @@
+HxH Costume Picker
+
+1. Install BepInEx IL2CPP for HUNTER x HUNTER NEN x IMPACT and launch
+   the game once so BepInEx can finish setting up.
+2. Close the game. Extract HxHCostumePicker.dll to
+   <game folder>\BepInEx\plugins\.
+3. Relaunch. In character select, choose Hisoka 3A, Kurapika 2A,
+   or 2E for Gon, Killua, or Hisoka.
+
+The plugin uses assets already in the game. MODxHUNTER is optional.
+
+If you have the combined HxH Research Logger, set SelectableHisokaCostume,
+SelectableKurapikaCostume, SelectableHisoka2E, SelectableGon2E, and
+SelectableKillua2E to false in
+BepInEx\config\local.hxh.researchlogger.cfg to avoid duplicate hooks.
+
+To uninstall, close the game and remove HxHCostumePicker.dll.
+
+The combined plugin showed both costume entries and logged all three
+2E palettes unlocked on version 1.4.1. The standalone build and the
+2E in-match palettes have yet to be verified in-game. Online behavior
+is untested.
